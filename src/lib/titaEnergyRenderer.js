@@ -962,16 +962,16 @@ function drawVibrantCrystalPedestals(
   // 2. Draw the new watermark-free color-matched two-part stage pedestals image cleanly
   ctx.drawImage(pedestalsImg, drawX, drawY, drawW, drawH);
 
-  // Upper pedestal color correction: Luminous electric-sky-blue center with pastel lavender flanks
+  // Subtle breathing glow on the upper tita pedestal matching the icy sky-blue + periwinkle palette
   ctx.save();
-  const upperDeckGlow = ctx.createRadialGradient(deckCx, deckCy, 10, deckCx, deckCy, 140);
-  upperDeckGlow.addColorStop(0, `rgba(14, 165, 233, ${0.48 + pulse * 0.16})`);
-  upperDeckGlow.addColorStop(0.5, `rgba(56, 189, 248, ${0.32 + pulse * 0.12})`);
-  upperDeckGlow.addColorStop(0.85, 'rgba(168, 85, 247, 0.24)');
-  upperDeckGlow.addColorStop(1, 'rgba(139, 92, 246, 0)');
+  const upperDeckGlow = ctx.createRadialGradient(deckCx, deckCy, 10, deckCx, deckCy, 148);
+  upperDeckGlow.addColorStop(0, `rgba(42, 162, 255, ${0.26 + pulse * 0.14})`);
+  upperDeckGlow.addColorStop(0.48, `rgba(96, 174, 255, ${0.18 + pulse * 0.1})`);
+  upperDeckGlow.addColorStop(0.84, 'rgba(128, 146, 255, 0.14)');
+  upperDeckGlow.addColorStop(1, 'rgba(128, 146, 255, 0)');
   ctx.fillStyle = upperDeckGlow;
   ctx.beginPath();
-  ctx.ellipse(deckCx, deckCy, 150, 42, 0, 0, Math.PI * 2);
+  ctx.ellipse(deckCx, deckCy, 152, 42, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
@@ -1023,9 +1023,9 @@ function drawVibrantCrystalPedestals(
 
   // 4. Crisp glowing reflection directly beneath the central tita block on the upper pedestal
   const titaReflect = ctx.createRadialGradient(deckCx, deckCy + 2, 8, deckCx, deckCy + 2, 142);
-  titaReflect.addColorStop(0, `rgba(232, 246, 255, ${0.72 + pulse * 0.18})`);
-  titaReflect.addColorStop(0.45, 'rgba(108, 172, 255, 0.42)');
-  titaReflect.addColorStop(1, 'rgba(108, 172, 255, 0)');
+  titaReflect.addColorStop(0, `rgba(224, 246, 255, ${0.72 + pulse * 0.18})`);
+  titaReflect.addColorStop(0.45, 'rgba(90, 168, 255, 0.44)');
+  titaReflect.addColorStop(1, 'rgba(118, 146, 255, 0)');
   ctx.fillStyle = titaReflect;
   ctx.beginPath();
   ctx.ellipse(deckCx, deckCy + 2, 144, 30, 0, 0, Math.PI * 2);
