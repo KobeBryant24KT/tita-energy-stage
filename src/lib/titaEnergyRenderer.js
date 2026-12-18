@@ -90,6 +90,109 @@ function positiveMod(val, m = 1) {
 }
 
 const titaCoreCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+const spriteGlowCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+const mascotSplitCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
+const TITA_BLOOM_PAD = 36;
+const CUBE_GLOW_PAD = 24;
+
+function getSpriteGlowCanvas(source, rgb, blur = 10, pad = CUBE_GLOW_PAD) {
+  if (typeof document === 'undefined' || !source) return null;
+  let byRgb = spriteGlowCache?.get(source);
+  if (byRgb && byRgb.has(rgb)) {
+    return byRgb.get(rgb);
+  }
+
+  const w = source.naturalWidth || source.width;
+  const h = source.naturalHeight || source.height;
+  if (!w || !h) return null;
+
+  const tintCanvas = document.createElement('canvas');
+  tintCanvas.width = w;
+  tintCanvas.height = h;
+  const tintCtx = tintCanvas.getContext('2d');
+  if (!tintCtx) return null;
+  tintCtx.drawImage(source, 0, 0, w, h);
+  tintCtx.globalCompositeOperation = 'source-in';
+  tintCtx.fillStyle = `rgb(${rgb})`;
+  tintCtx.fillRect(0, 0, w, h);
+
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = w + pad * 2;
+  glowCanvas.height = h + pad * 2;
+  const glowCtx = glowCanvas.getContext('2d');
+  if (!glowCtx) return null;
+  glowCtx.shadowColor = `rgb(${rgb})`;
+  glowCtx.shadowBlur = blur;
+  glowCtx.drawImage(tintCanvas, pad, pad);
+
+  if (spriteGlowCache) {
+    if (!byRgb) {
+      byRgb = new Map();
+      spriteGlowCache.set(source, byRgb);
+    }
+    byRgb.set(rgb, glowCanvas);
+  }
+  return glowCanvas;
+}
+
+function getMascotSplitLayers(mascotImg) {
+  if (typeof document === 'undefined' || !mascotImg) return null;
+  if (mascotSplitCache && mascotSplitCache.has(mascotImg)) {
+    return mascotSplitCache.get(mascotImg);
+  }
+
+  const mw = mascotImg.naturalWidth || mascotImg.width || 1568;
+  const mh = mascotImg.naturalHeight || mascotImg.height || 1632;
+  if (!mw || !mh || mh <= 1337) return null;
+
+  const pedY = 1212;
+  const pedH = mh - pedY;
+  const pedestalCanvas = document.createElement('canvas');
+  pedestalCanvas.width = mw;
+  pedestalCanvas.height = pedH;
+  const pedCtx = pedestalCanvas.getContext('2d');
+  if (!pedCtx) return null;
+
+  pedCtx.beginPath();
+  pedCtx.moveTo(0, 0);
+  pedCtx.lineTo(568, 0);
+  pedCtx.lineTo(568, 1336 - pedY);
+  pedCtx.lineTo(1006, 1336 - pedY);
+  pedCtx.lineTo(1006, 0);
+  pedCtx.lineTo(mw, 0);
+  pedCtx.lineTo(mw, pedH);
+  pedCtx.lineTo(0, pedH);
+  pedCtx.closePath();
+  pedCtx.clip();
+  pedCtx.drawImage(mascotImg, 0, -pedY, mw, mh);
+
+  const zebraH = 1337;
+  const zebraCanvas = document.createElement('canvas');
+  zebraCanvas.width = mw;
+  zebraCanvas.height = zebraH;
+  const zebraCtx = zebraCanvas.getContext('2d');
+  if (!zebraCtx) return null;
+
+  zebraCtx.beginPath();
+  zebraCtx.moveTo(0, 0);
+  zebraCtx.lineTo(mw, 0);
+  zebraCtx.lineTo(mw, 1212);
+  zebraCtx.lineTo(1006, 1212);
+  zebraCtx.lineTo(1006, 1337);
+  zebraCtx.lineTo(568, 1337);
+  zebraCtx.lineTo(568, 1212);
+  zebraCtx.lineTo(0, 1212);
+  zebraCtx.closePath();
+  zebraCtx.clip();
+  zebraCtx.drawImage(mascotImg, 0, 0, mw, mh);
+
+  const result = { mw, mh, pedY, pedH, zebraH, pedestalCanvas, zebraCanvas };
+  if (mascotSplitCache) {
+    mascotSplitCache.set(mascotImg, result);
+  }
+  return result;
+}
 
 /**
  * Separates the stationary blue 3D cube face from the white "tita" lettering
@@ -281,9 +384,23 @@ function getTitaCoreLayers(titaImg) {
   baseCtx.putImageData(baseOut, 0, 0);
   textCtx.putImageData(textOut, 0, 0);
 
+  const makeTextBloom = (color, blur) => {
+    const c = document.createElement('canvas');
+    c.width = w + TITA_BLOOM_PAD * 2;
+    c.height = h + TITA_BLOOM_PAD * 2;
+    const bCtx = c.getContext('2d');
+    if (!bCtx) return null;
+    bCtx.shadowColor = color;
+    bCtx.shadowBlur = blur;
+    bCtx.drawImage(textCanvas, TITA_BLOOM_PAD, TITA_BLOOM_PAD);
+    return c;
+  };
+
   const layers = {
     baseCanvas,
     textCanvas,
+    textBloomLight: makeTextBloom('rgba(210, 248, 255, 1)', 12),
+    textBloomCyan: makeTextBloom('rgba(125, 211, 252, 1)', 20),
     textCxRatio: sumW > 0 ? sumX / sumW / w : 0.4965,
     textCyRatio: sumW > 0 ? sumY / sumW / h : 0.512,
   };
@@ -386,9 +503,17 @@ function drawCrystalArrow(
   ctx.save();
   ctx.translate(x, y);
 
+  // Soft outer crystal aura (replaces expensive per-frame Gaussian shadowBlur)
   if (!transparentGif) {
-    ctx.shadowColor = 'rgba(56, 189, 248, 0.32)';
-    ctx.shadowBlur = 10;
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.scale(scaleX, scaleY);
+    traceArrowShape();
+    ctx.lineWidth = 6;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Translucent 3D side bevel
@@ -592,57 +717,61 @@ function getMainRingGeometry(half) {
   return geom;
 }
 
-/**
- * Translucent icy-aqua glassy main orbital ring (front/back halves for clean 3D occlusion).
- */
-function drawMainRingHalf(ctx, half, progress, pulse, transparentGif = false) {
+const MAIN_RING_LAYER_CACHE = new Map();
+const MAIN_RING_BOUNDS = { x: 160, y: 160, w: 1360, h: 540, scale: 2 };
+
+function getMainRingBaseLayer(half) {
+  if (typeof document === 'undefined') return null;
+  const cached = MAIN_RING_LAYER_CACHE.get(half);
+  if (cached) return cached;
+
   const { cx, cy, rx, ry } = MAIN_RING;
   const { startA, endA, steps, outerPts, innerPts, skirtPts } = getMainRingGeometry(half);
+  const { x: bx, y: by, w: bw, h: bh, scale } = MAIN_RING_BOUNDS;
 
-  ctx.save();
+  const layer = document.createElement('canvas');
+  layer.width = bw * scale;
+  layer.height = bh * scale;
+  const lctx = layer.getContext('2d');
+  if (!lctx) return null;
 
-  // Subtle airy refraction sheen under the crystal ribbon
-  if (!transparentGif) {
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 5, rx, ry, 0, startA, endA);
-    ctx.lineWidth = half === 'front' ? 32 : 22;
-    ctx.strokeStyle = `rgba(115, 198, 255, ${0.065 + pulse * 0.03})`;
-    ctx.stroke();
-  }
+  lctx.save();
+  lctx.scale(scale, scale);
+  lctx.translate(-bx, -by);
 
   // Translucent 3D side bevel (front half) — rich azure-to-sky crystal matching reference
   if (half === 'front') {
-    ctx.beginPath();
+    lctx.beginPath();
     for (let i = 0; i <= steps; i++) {
-      if (i === 0) ctx.moveTo(outerPts[i][0], outerPts[i][1]);
-      else ctx.lineTo(outerPts[i][0], outerPts[i][1]);
+      if (i === 0) lctx.moveTo(outerPts[i][0], outerPts[i][1]);
+      else lctx.lineTo(outerPts[i][0], outerPts[i][1]);
     }
     for (let i = steps; i >= 0; i--) {
-      ctx.lineTo(skirtPts[i][0], skirtPts[i][1]);
+      lctx.lineTo(skirtPts[i][0], skirtPts[i][1]);
     }
-    ctx.closePath();
-    const skirtGrad = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy + ry);
+    lctx.closePath();
+    const skirtGrad = lctx.createLinearGradient(cx - rx, cy, cx + rx, cy + ry);
     skirtGrad.addColorStop(0, 'rgba(92, 206, 255, 0.64)');
     skirtGrad.addColorStop(0.28, 'rgba(56, 168, 255, 0.72)');
     skirtGrad.addColorStop(0.55, 'rgba(68, 148, 255, 0.70)');
     skirtGrad.addColorStop(0.84, 'rgba(42, 128, 254, 0.76)');
     skirtGrad.addColorStop(1, 'rgba(91, 191, 255, 0.68)');
-    ctx.fillStyle = skirtGrad;
-    ctx.fill();
+    lctx.fillStyle = skirtGrad;
+    lctx.fill();
   }
 
   // Glassy semi-transparent top ribbon matching Figure 2 vibrant crystal azure sheen
-  ctx.beginPath();
+  lctx.beginPath();
   for (let i = 0; i <= steps; i++) {
-    if (i === 0) ctx.moveTo(outerPts[i][0], outerPts[i][1]);
-    else ctx.lineTo(outerPts[i][0], outerPts[i][1]);
+    if (i === 0) lctx.moveTo(outerPts[i][0], outerPts[i][1]);
+    else lctx.lineTo(outerPts[i][0], outerPts[i][1]);
   }
   for (let i = steps; i >= 0; i--) {
-    ctx.lineTo(innerPts[i][0], innerPts[i][1]);
+    lctx.lineTo(innerPts[i][0], innerPts[i][1]);
   }
-  ctx.closePath();
+  lctx.closePath();
 
-  const bandGrad = ctx.createLinearGradient(cx - rx, cy - ry, cx + rx, cy + ry);
+  const bandGrad = lctx.createLinearGradient(cx - rx, cy - ry, cx + rx, cy + ry);
   if (half === 'back') {
     bandGrad.addColorStop(0, 'rgba(148, 232, 255, 0.64)');
     bandGrad.addColorStop(0.28, 'rgba(96, 202, 255, 0.60)');
@@ -656,27 +785,59 @@ function drawMainRingHalf(ctx, half, progress, pulse, transparentGif = false) {
     bandGrad.addColorStop(0.74, 'rgba(65, 167, 254, 0.82)');
     bandGrad.addColorStop(1, 'rgba(104, 198, 255, 0.82)');
   }
-  ctx.fillStyle = bandGrad;
-  ctx.fill();
+  lctx.fillStyle = bandGrad;
+  lctx.fill();
 
   // Delicate specular rim lines (subtle white sheen, no heavy cartoon stroke)
-  ctx.beginPath();
+  lctx.beginPath();
   for (let i = 0; i <= steps; i++) {
-    if (i === 0) ctx.moveTo(outerPts[i][0], outerPts[i][1]);
-    else ctx.lineTo(outerPts[i][0], outerPts[i][1]);
+    if (i === 0) lctx.moveTo(outerPts[i][0], outerPts[i][1]);
+    else lctx.lineTo(outerPts[i][0], outerPts[i][1]);
   }
-  ctx.lineWidth = 1.4;
-  ctx.strokeStyle = half === 'front' ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.62)';
-  ctx.stroke();
+  lctx.lineWidth = 1.4;
+  lctx.strokeStyle = half === 'front' ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.62)';
+  lctx.stroke();
 
-  ctx.beginPath();
+  lctx.beginPath();
   for (let i = 0; i <= steps; i++) {
-    if (i === 0) ctx.moveTo(innerPts[i][0], innerPts[i][1]);
-    else ctx.lineTo(innerPts[i][0], innerPts[i][1]);
+    if (i === 0) lctx.moveTo(innerPts[i][0], innerPts[i][1]);
+    else lctx.lineTo(innerPts[i][0], innerPts[i][1]);
   }
-  ctx.lineWidth = 1.1;
-  ctx.strokeStyle = 'rgba(224, 247, 255, 0.68)';
-  ctx.stroke();
+  lctx.lineWidth = 1.1;
+  lctx.strokeStyle = 'rgba(224, 247, 255, 0.68)';
+  lctx.stroke();
+
+  lctx.restore();
+
+  const result = { layer, startA, endA };
+  MAIN_RING_LAYER_CACHE.set(half, result);
+  return result;
+}
+
+/**
+ * Translucent icy-aqua glassy main orbital ring (front/back halves for clean 3D occlusion).
+ */
+function drawMainRingHalf(ctx, half, progress, pulse, transparentGif = false) {
+  const { cx, cy, rx, ry } = MAIN_RING;
+  const cachedBase = getMainRingBaseLayer(half);
+  const startA = cachedBase ? cachedBase.startA : (half === 'back' ? Math.PI : 0);
+  const endA = cachedBase ? cachedBase.endA : (half === 'back' ? Math.PI * 2 : Math.PI);
+
+  ctx.save();
+
+  // Subtle airy refraction sheen under the crystal ribbon
+  if (!transparentGif) {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 5, rx, ry, 0, startA, endA);
+    ctx.lineWidth = half === 'front' ? 32 : 22;
+    ctx.strokeStyle = `rgba(115, 198, 255, ${0.065 + pulse * 0.03})`;
+    ctx.stroke();
+  }
+
+  if (cachedBase) {
+    const { x: bx, y: by, w: bw, h: bh } = MAIN_RING_BOUNDS;
+    ctx.drawImage(cachedBase.layer, bx, by, bw, bh);
+  }
 
   // Flowing energy light streaks gliding smoothly inside the crystal ribbon
   const numStreaks = 4;
@@ -1218,11 +1379,25 @@ function drawOuterCubeWithBounce(
   ctx.translate(0, -pivotOffset);
 
   if (!transparentGif) {
-    ctx.shadowColor = `rgba(${cube.rgb}, ${0.14 + k.glow * 0.1})`;
-    ctx.shadowBlur = 8;
+    const glowSprite = getSpriteGlowCanvas(img, cube.rgb, 10, CUBE_GLOW_PAD);
+    if (glowSprite) {
+      const iw = img.naturalWidth || img.width || cube.w;
+      const ih = img.naturalHeight || img.height || cube.h;
+      const padX = (CUBE_GLOW_PAD * cube.w) / iw;
+      const padY = (CUBE_GLOW_PAD * cube.h) / ih;
+      ctx.save();
+      ctx.globalAlpha *= 0.24 + k.glow * 0.16;
+      ctx.drawImage(
+        glowSprite,
+        -cube.w / 2 - padX,
+        -cube.h / 2 - padY,
+        cube.w + padX * 2,
+        cube.h + padY * 2,
+      );
+      ctx.restore();
+    }
   }
   ctx.drawImage(img, -cube.w / 2, -cube.h / 2, cube.w, cube.h);
-  ctx.shadowBlur = 0;
 
   const sheen = ctx.createLinearGradient(-cube.w / 2, -cube.h / 2, cube.w / 3, cube.h / 4);
   sheen.addColorStop(0, `rgba(255, 255, 255, ${0.14 + k.glow * 0.1})`);
@@ -1321,21 +1496,27 @@ function drawAnimatedZebraStage(
   ctx.fill();
   ctx.restore();
 
-  // 3. Stationary 2-tier pedestal pass (cropped below zebra waist/legs boundary)
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0, 1212);
-  ctx.lineTo(568, 1212);
-  ctx.lineTo(568, 1336);
-  ctx.lineTo(1006, 1336);
-  ctx.lineTo(1006, 1212);
-  ctx.lineTo(mw, 1212);
-  ctx.lineTo(mw, mh);
-  ctx.lineTo(0, mh);
-  ctx.closePath();
-  ctx.clip();
-  ctx.drawImage(mascotImg, 0, 0, mw, mh);
-  ctx.restore();
+  const mascotSplit = getMascotSplitLayers(mascotImg);
+
+  // 3. Stationary 2-tier pedestal pass (pre-cropped once, zero per-frame clip path)
+  if (mascotSplit) {
+    ctx.drawImage(mascotSplit.pedestalCanvas, 0, mascotSplit.pedY, mw, mascotSplit.pedH);
+  } else {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 1212);
+    ctx.lineTo(568, 1212);
+    ctx.lineTo(568, 1336);
+    ctx.lineTo(1006, 1336);
+    ctx.lineTo(1006, 1212);
+    ctx.lineTo(mw, 1212);
+    ctx.lineTo(mw, mh);
+    ctx.lineTo(0, mh);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(mascotImg, 0, 0, mw, mh);
+    ctx.restore();
+  }
 
   // 4. Synced crystal ripples radiating across the zebra's pedestal top disc
   ctx.save();
@@ -1373,20 +1554,24 @@ function drawAnimatedZebraStage(
   ctx.scale(zSx, zSy);
   ctx.translate(-pivotX, -pivotY);
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(mw, 0);
-  ctx.lineTo(mw, 1212);
-  ctx.lineTo(1006, 1212);
-  ctx.lineTo(1006, 1337);
-  ctx.lineTo(568, 1337);
-  ctx.lineTo(568, 1212);
-  ctx.lineTo(0, 1212);
-  ctx.closePath();
-  ctx.clip();
-
-  ctx.drawImage(mascotImg, 0, 0, mw, mh);
+  if (mascotSplit) {
+    ctx.drawImage(mascotSplit.zebraCanvas, 0, 0, mw, mascotSplit.zebraH);
+  } else {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(mw, 0);
+    ctx.lineTo(mw, 1212);
+    ctx.lineTo(1006, 1212);
+    ctx.lineTo(1006, 1337);
+    ctx.lineTo(568, 1337);
+    ctx.lineTo(568, 1212);
+    ctx.lineTo(0, 1212);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(mascotImg, 0, 0, mw, mh);
+    ctx.restore();
+  }
 
   // Pupil sparkle / happy eye glint reacting to core energy
   ctx.save();
@@ -1412,9 +1597,7 @@ function drawAnimatedZebraStage(
     ctx.fill();
   }
 
-  ctx.restore(); // restore mascot clip
   ctx.restore(); // restore mascot transform
-
   ctx.restore();
 
   // 6. Floating energy sparks gliding from the zebra's pointing fingertip into the energy core
@@ -1555,19 +1738,34 @@ function renderEnergyCoreStage(ctx, assets, progress, options) {
     transparentGif,
   );
 
-  // 9. Stationary blue central cube with calm, organic breathing glow (no text bounce)
+  // 9. Stationary blue central cube with calm, organic breathing glow (pre-baked sprites, zero shadowBlur)
   const titaLayers = getTitaCoreLayers(assets.tita);
   const glowBreath = 0.15 + 0.85 * breath;
+  const baseSprite = titaLayers ? titaLayers.baseCanvas : assets.tita;
 
   ctx.save();
   ctx.translate(CORE.cx, CORE.cy);
 
   if (!transparentGif) {
-    ctx.shadowColor = `rgba(56, 189, 248, ${Math.min(0.6, (0.14 + glowBreath * 0.28) * pulseIntensity)})`;
-    ctx.shadowBlur = 10 + glowBreath * 14 * pulseIntensity;
+    const baseGlow = getSpriteGlowCanvas(baseSprite, '56, 189, 248', 16, CUBE_GLOW_PAD);
+    if (baseGlow) {
+      const bw = baseSprite.naturalWidth || baseSprite.width || CORE.w;
+      const bh = baseSprite.naturalHeight || baseSprite.height || CORE.h;
+      const padX = (CUBE_GLOW_PAD * CORE.w) / bw;
+      const padY = (CUBE_GLOW_PAD * CORE.h) / bh;
+      ctx.save();
+      ctx.globalAlpha *= Math.min(0.65, (0.18 + glowBreath * 0.32) * pulseIntensity);
+      ctx.drawImage(
+        baseGlow,
+        -CORE.w / 2 - padX,
+        -CORE.h / 2 - padY,
+        CORE.w + padX * 2,
+        CORE.h + padY * 2,
+      );
+      ctx.restore();
+    }
   }
-  ctx.drawImage(titaLayers ? titaLayers.baseCanvas : assets.tita, -CORE.w / 2, -CORE.h / 2, CORE.w, CORE.h);
-  ctx.shadowBlur = 0;
+  ctx.drawImage(baseSprite, -CORE.w / 2, -CORE.h / 2, CORE.w, CORE.h);
 
   // Soft breathing radial illumination across the blue cube face behind "tita"
   const facePulse = ctx.createRadialGradient(0, 0, 8, 0, 0, 128);
@@ -1582,21 +1780,32 @@ function renderEnergyCoreStage(ctx, assets, progress, options) {
   if (titaLayers) {
     ctx.save();
     if (!transparentGif) {
-      // Soft ambient outer bloom around stationary "tita" lettering that breathes smoothly
-      ctx.shadowColor = `rgba(210, 248, 255, ${Math.min(0.95, glowBreath * 0.82 * pulseIntensity)})`;
-      ctx.shadowBlur = 4 + glowBreath * 14 * pulseIntensity;
-      ctx.drawImage(
-        titaLayers.textCanvas,
-        -CORE.w / 2,
-        -CORE.h / 2,
-        CORE.w,
-        CORE.h,
-      );
-      // Second gentle pass for rich luminous breathing halo at peak breath
-      ctx.globalAlpha = Math.min(0.85, glowBreath * 0.55 * pulseIntensity);
-      ctx.shadowColor = `rgba(125, 211, 252, ${Math.min(0.9, glowBreath * 0.75 * pulseIntensity)})`;
-      ctx.shadowBlur = 8 + glowBreath * 18 * pulseIntensity;
+      const tw = titaLayers.textCanvas.width || CORE.w;
+      const th = titaLayers.textCanvas.height || CORE.h;
+      const padX = (TITA_BLOOM_PAD * CORE.w) / tw;
+      const padY = (TITA_BLOOM_PAD * CORE.h) / th;
+      if (titaLayers.textBloomCyan) {
+        ctx.globalAlpha = Math.min(0.85, glowBreath * 0.55 * pulseIntensity);
+        ctx.drawImage(
+          titaLayers.textBloomCyan,
+          -CORE.w / 2 - padX,
+          -CORE.h / 2 - padY,
+          CORE.w + padX * 2,
+          CORE.h + padY * 2,
+        );
+      }
+      if (titaLayers.textBloomLight) {
+        ctx.globalAlpha = Math.min(0.95, glowBreath * 0.82 * pulseIntensity);
+        ctx.drawImage(
+          titaLayers.textBloomLight,
+          -CORE.w / 2 - padX,
+          -CORE.h / 2 - padY,
+          CORE.w + padX * 2,
+          CORE.h + padY * 2,
+        );
+      }
     }
+    ctx.globalAlpha = 1;
     ctx.drawImage(
       titaLayers.textCanvas,
       -CORE.w / 2,
@@ -1854,7 +2063,7 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
   };
 
   const startLoop = () => {
-    if (!destroyed && isPlaying && rafId === 0) {
+    if (!destroyed && isPlaying && rafId === 0 && (typeof document === 'undefined' || !document.hidden)) {
       lastTime = null;
       rafId = window.requestAnimationFrame(drawFrame);
     }
@@ -1867,6 +2076,18 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
     }
     lastTime = null;
   };
+
+  const handleVisibilityChange = () => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      stopLoop();
+    } else if (isPlaying) {
+      startLoop();
+    }
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
 
   if (isPlaying) {
     startLoop();
@@ -1912,6 +2133,9 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
     destroy() {
       destroyed = true;
       stopLoop();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       if (resizeObserver) resizeObserver.disconnect();
     },
   };

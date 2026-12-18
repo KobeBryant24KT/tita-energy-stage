@@ -262,9 +262,32 @@ export default function TitaEnergyStudio() {
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    const startRaf = () => {
+      if (rafId === 0 && !document.hidden) {
+        lastTimeRef.current = null;
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        lastTimeRef.current = null;
+      } else {
+        startRaf();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    startRaf();
     return () => {
-      window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
       lastTimeRef.current = null;
     };
   }, [loading, loadError, playing, exportStatus, speed, preset, background, showMascot, layoutConfig]);
