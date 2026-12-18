@@ -552,10 +552,12 @@ function drawMicroCrystalCube(ctx, x, y, sz, isLavender, transparentGif = false)
   ctx.restore();
 }
 
-/**
- * Translucent icy-aqua glassy main orbital ring (front/back halves for clean 3D occlusion).
- */
-function drawMainRingHalf(ctx, half, progress, pulse, transparentGif = false) {
+const MAIN_RING_CACHE = new Map();
+
+function getMainRingGeometry(half) {
+  const cached = MAIN_RING_CACHE.get(half);
+  if (cached) return cached;
+
   const { cx, cy, rx, ry } = MAIN_RING;
   const startA = half === 'back' ? Math.PI : 0;
   const endA = half === 'back' ? Math.PI * 2 : Math.PI;
@@ -584,6 +586,18 @@ function drawMainRingHalf(ctx, half, progress, pulse, transparentGif = false) {
     innerPts.push([ix, iy]);
     skirtPts.push([ox, oy + (4.5 + depth * 5.5)]);
   }
+
+  const geom = { startA, endA, steps, outerPts, innerPts, skirtPts };
+  MAIN_RING_CACHE.set(half, geom);
+  return geom;
+}
+
+/**
+ * Translucent icy-aqua glassy main orbital ring (front/back halves for clean 3D occlusion).
+ */
+function drawMainRingHalf(ctx, half, progress, pulse, transparentGif = false) {
+  const { cx, cy, rx, ry } = MAIN_RING;
+  const { startA, endA, steps, outerPts, innerPts, skirtPts } = getMainRingGeometry(half);
 
   ctx.save();
 
@@ -1793,6 +1807,17 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
   let phase = 0;
   let lastTime = null;
 
+  const renderCurrentFrame = () => {
+    if (destroyed) return;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      renderTitaEnergyFrame(ctx, assets, canvas.width, canvas.height, phase, {
+        ...currentOptions,
+        exportMode: 'preview',
+      });
+    }
+  };
+
   const syncCanvasResolution = () => {
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, currentOptions.maxDpr || 2);
@@ -1801,10 +1826,12 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
+      if (!isPlaying) renderCurrentFrame();
     }
   };
 
   syncCanvasResolution();
+  renderCurrentFrame();
 
   let resizeObserver = null;
   if (typeof ResizeObserver !== 'undefined') {
@@ -1813,31 +1840,47 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
   }
 
   const drawFrame = (now) => {
-    if (destroyed) return;
-    if (lastTime !== null && isPlaying) {
+    if (destroyed || !isPlaying) {
+      rafId = 0;
+      return;
+    }
+    if (lastTime !== null) {
       const dt = Math.min(100, now - lastTime);
       phase = (phase + dt / (baseCycleMs / currentSpeed)) % 1;
     }
     lastTime = now;
-
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      renderTitaEnergyFrame(ctx, assets, canvas.width, canvas.height, phase, {
-        ...currentOptions,
-        exportMode: 'preview',
-      });
-    }
+    renderCurrentFrame();
     rafId = window.requestAnimationFrame(drawFrame);
   };
 
-  rafId = window.requestAnimationFrame(drawFrame);
+  const startLoop = () => {
+    if (!destroyed && isPlaying && rafId === 0) {
+      lastTime = null;
+      rafId = window.requestAnimationFrame(drawFrame);
+    }
+  };
+
+  const stopLoop = () => {
+    if (rafId !== 0) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    lastTime = null;
+  };
+
+  if (isPlaying) {
+    startLoop();
+  }
 
   return {
     play() {
       isPlaying = true;
+      startLoop();
     },
     pause() {
       isPlaying = false;
+      stopLoop();
+      renderCurrentFrame();
     },
     setSpeed(nextSpeed) {
       currentSpeed = nextSpeed;
@@ -1862,10 +1905,13 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
       if (nextOptions.maxDpr !== undefined) {
         syncCanvasResolution();
       }
+      if (!isPlaying) {
+        renderCurrentFrame();
+      }
     },
     destroy() {
       destroyed = true;
-      window.cancelAnimationFrame(rafId);
+      stopLoop();
       if (resizeObserver) resizeObserver.disconnect();
     },
   };

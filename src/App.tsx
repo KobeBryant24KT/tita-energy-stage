@@ -315,6 +315,8 @@ export default function App() {
                         <img
                           src={`/slices/${item.file}`}
                           alt={item.name}
+                          loading="lazy"
+                          decoding="async"
                           className="max-h-56 w-auto object-contain"
                         />
                       </div>

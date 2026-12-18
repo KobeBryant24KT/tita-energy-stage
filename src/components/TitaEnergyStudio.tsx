@@ -210,26 +210,44 @@ export default function TitaEnergyStudio() {
 
   useEffect(() => {
     if (loading || loadError) return;
+    const canvas = canvasRef.current;
+    const assets = assetsRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && assets && ctx) {
+      renderTitaEnergyFrame(ctx, assets, canvas.width, canvas.height, phaseRef.current, {
+        background,
+        pulseIntensity: PRESET_CONFIG[preset].pulse,
+        bounceAmount: PRESET_CONFIG[preset].bounce,
+        showMascot,
+        ...layoutConfig,
+      });
+    }
+
+    if (!playing || exportStatus) {
+      lastTimeRef.current = null;
+      return;
+    }
+
     let rafId = 0;
 
     const tick = (now: number) => {
-      const canvas = canvasRef.current;
-      const assets = assetsRef.current;
-      if (canvas && assets) {
-        if (lastTimeRef.current !== null && playing) {
+      const currentCanvas = canvasRef.current;
+      const currentAssets = assetsRef.current;
+      if (currentCanvas && currentAssets) {
+        if (lastTimeRef.current !== null) {
           const dt = Math.min(100, now - lastTimeRef.current);
           const cycleMs = PRESET_CONFIG[preset].baseCycleMs / speed;
           phaseRef.current = (phaseRef.current + dt / cycleMs) % 1;
         }
         lastTimeRef.current = now;
 
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
+        const currentCtx = currentCanvas.getContext('2d');
+        if (currentCtx) {
           renderTitaEnergyFrame(
-            ctx,
-            assets,
-            canvas.width,
-            canvas.height,
+            currentCtx,
+            currentAssets,
+            currentCanvas.width,
+            currentCanvas.height,
             phaseRef.current,
             {
               background,
@@ -249,7 +267,7 @@ export default function TitaEnergyStudio() {
       window.cancelAnimationFrame(rafId);
       lastTimeRef.current = null;
     };
-  }, [loading, loadError, playing, speed, preset, background, showMascot, layoutConfig]);
+  }, [loading, loadError, playing, exportStatus, speed, preset, background, showMascot, layoutConfig]);
 
   const handleResetPhase = () => {
     phaseRef.current = 0;
@@ -278,44 +296,43 @@ export default function TitaEnergyStudio() {
     const delayMs = Math.max(30, Math.round(cycleMs / totalFrames));
 
     setExportStatus({ kind: 'apng', progress: 0 });
+    try {
+      const offscreen = document.createElement('canvas');
+      offscreen.width = w;
+      offscreen.height = h;
+      const ctx = offscreen.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
 
-    const offscreen = document.createElement('canvas');
-    offscreen.width = w;
-    offscreen.height = h;
-    const ctx = offscreen.getContext('2d', { willReadFrequently: true });
-    if (!ctx) {
+      const encoder = new ApngEncoder(w, h, totalFrames, 0);
+      const isTransparent = background === 'transparent';
+
+      for (let i = 0; i < totalFrames; i++) {
+        const p = i / totalFrames;
+        renderTitaEnergyFrame(ctx, assets, w, h, p, {
+          background,
+          pulseIntensity: PRESET_CONFIG[preset].pulse,
+          bounceAmount: PRESET_CONFIG[preset].bounce,
+          showMascot,
+          ...layoutConfig,
+          exportMode: 'preview',
+        });
+
+        const { data } = ctx.getImageData(0, 0, w, h);
+        await encoder.addFrame(data, delayMs, isTransparent);
+
+        setExportStatus({
+          kind: 'apng',
+          progress: Math.round(((i + 1) / totalFrames) * 100),
+        });
+
+        await new Promise((r) => window.setTimeout(r, 0));
+      }
+
+      const blob = encoder.finish();
+      triggerDownload(blob, `tita-energy-core-${w}x${h}.png`);
+    } finally {
       setExportStatus(null);
-      return;
     }
-
-    const encoder = new ApngEncoder(w, h, totalFrames, 0);
-    const isTransparent = background === 'transparent';
-
-    for (let i = 0; i < totalFrames; i++) {
-      const p = i / totalFrames;
-      renderTitaEnergyFrame(ctx, assets, w, h, p, {
-        background,
-        pulseIntensity: PRESET_CONFIG[preset].pulse,
-        bounceAmount: PRESET_CONFIG[preset].bounce,
-        showMascot,
-        ...layoutConfig,
-        exportMode: 'preview',
-      });
-
-      const { data } = ctx.getImageData(0, 0, w, h);
-      await encoder.addFrame(data, delayMs, isTransparent);
-
-      setExportStatus({
-        kind: 'apng',
-        progress: Math.round(((i + 1) / totalFrames) * 100),
-      });
-
-      await new Promise((r) => window.setTimeout(r, 0));
-    }
-
-    const blob = encoder.finish();
-    triggerDownload(blob, `tita-energy-core-${w}x${h}.png`);
-    setExportStatus(null);
   };
 
   const handleExportGif = async () => {
@@ -330,31 +347,57 @@ export default function TitaEnergyStudio() {
     const delayMs = Math.max(40, Math.round(cycleMs / totalFrames / 10) * 10);
 
     setExportStatus({ kind: 'gif', progress: 0 });
+    try {
+      const offscreen = document.createElement('canvas');
+      offscreen.width = w;
+      offscreen.height = h;
+      const ctx = offscreen.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
 
-    const offscreen = document.createElement('canvas');
-    offscreen.width = w;
-    offscreen.height = h;
-    const ctx = offscreen.getContext('2d', { willReadFrequently: true });
-    if (!ctx) {
-      setExportStatus(null);
-      return;
-    }
+      const isTransparent = background === 'transparent';
 
-    const isTransparent = background === 'transparent';
+      // Build a single shared 255-color global palette (+ index 0 reserved for transparency/delta)
+      const samplePhases = [0, 0.25, 0.5, 0.75];
+      const sampleW = 420;
+      const sampleH = Math.round((sampleW * STAGE_HEIGHT) / STAGE_WIDTH);
+      const sampleCanvas = document.createElement('canvas');
+      sampleCanvas.width = sampleW;
+      sampleCanvas.height = sampleH;
+      const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
-    // Build a single shared 255-color global palette (+ index 0 reserved for transparency/delta)
-    const samplePhases = [0, 0.25, 0.5, 0.75];
-    const sampleW = 420;
-    const sampleH = Math.round((sampleW * STAGE_HEIGHT) / STAGE_WIDTH);
-    const sampleCanvas = document.createElement('canvas');
-    sampleCanvas.width = sampleW;
-    sampleCanvas.height = sampleH;
-    const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+      const collectedRgba: number[] = [];
+      if (sampleCtx) {
+        for (const sp of samplePhases) {
+          renderTitaEnergyFrame(sampleCtx, assets, sampleW, sampleH, sp, {
+            background,
+            pulseIntensity: PRESET_CONFIG[preset].pulse,
+            bounceAmount: PRESET_CONFIG[preset].bounce,
+            showMascot,
+            ...layoutConfig,
+            exportMode: isTransparent ? 'transparent-gif' : 'preview',
+          });
+          const sData = sampleCtx.getImageData(0, 0, sampleW, sampleH).data;
+          for (let i = 0; i < sData.length; i += 4) {
+            const a = sData[i + 3];
+            if (isTransparent && a < 110) continue;
+            collectedRgba.push(sData[i], sData[i + 1], sData[i + 2], 255);
+          }
+        }
+      }
 
-    const collectedRgba: number[] = [];
-    if (sampleCtx) {
-      for (const sp of samplePhases) {
-        renderTitaEnergyFrame(sampleCtx, assets, sampleW, sampleH, sp, {
+      const sampleBuffer =
+        collectedRgba.length > 0
+          ? new Uint8ClampedArray(collectedRgba)
+          : new Uint8ClampedArray([255, 255, 255, 255]);
+      const fgPalette = quantize(sampleBuffer, 255, { format: 'rgb565' });
+      const fullPalette = [[0, 0, 0], ...fgPalette];
+
+      const encoder = GIFEncoder();
+      let prevDisplayedIndex: Uint8Array | null = null;
+
+      for (let i = 0; i < totalFrames; i++) {
+        const p = i / totalFrames;
+        renderTitaEnergyFrame(ctx, assets, w, h, p, {
           background,
           pulseIntensity: PRESET_CONFIG[preset].pulse,
           bounceAmount: PRESET_CONFIG[preset].bounce,
@@ -362,111 +405,84 @@ export default function TitaEnergyStudio() {
           ...layoutConfig,
           exportMode: isTransparent ? 'transparent-gif' : 'preview',
         });
-        const sData = sampleCtx.getImageData(0, 0, sampleW, sampleH).data;
-        for (let i = 0; i < sData.length; i += 4) {
-          const a = sData[i + 3];
-          if (isTransparent && a < 110) continue;
-          collectedRgba.push(sData[i], sData[i + 1], sData[i + 2], 255);
-        }
-      }
-    }
 
-    const sampleBuffer =
-      collectedRgba.length > 0
-        ? new Uint8ClampedArray(collectedRgba)
-        : new Uint8ClampedArray([255, 255, 255, 255]);
-    const fgPalette = quantize(sampleBuffer, 255, { format: 'rgb565' });
-    const fullPalette = [[0, 0, 0], ...fgPalette];
+        const { data } = ctx.getImageData(0, 0, w, h);
 
-    const encoder = GIFEncoder();
-    let prevDisplayedIndex: Uint8Array | null = null;
+        if (isTransparent) {
+          const pixelCount = w * h;
+          const transparentMask = new Uint8Array(pixelCount);
 
-    for (let i = 0; i < totalFrames; i++) {
-      const p = i / totalFrames;
-      renderTitaEnergyFrame(ctx, assets, w, h, p, {
-        background,
-        pulseIntensity: PRESET_CONFIG[preset].pulse,
-        bounceAmount: PRESET_CONFIG[preset].bounce,
-        showMascot,
-        ...layoutConfig,
-        exportMode: isTransparent ? 'transparent-gif' : 'preview',
-      });
-
-      const { data } = ctx.getImageData(0, 0, w, h);
-
-      if (isTransparent) {
-        const pixelCount = w * h;
-        const transparentMask = new Uint8Array(pixelCount);
-
-        for (let px = 0; px < pixelCount; px++) {
-          const offset = px * 4;
-          if (data[offset + 3] < 110) {
-            transparentMask[px] = 1;
-          }
-        }
-
-        const index = applyPaletteWithDither(data, w, h, fgPalette, {
-          transparentMask,
-          transparentIndex: 0,
-          paletteOffset: 1,
-          ditherStrength: 0.65,
-        });
-
-        encoder.writeFrame(index, w, h, {
-          palette: i === 0 ? fullPalette : null,
-          delay: delayMs,
-          repeat: 0,
-          transparent: true,
-          transparentIndex: 0,
-          dispose: 2,
-        });
-      } else {
-        const rawIndex = applyPaletteWithDither(data, w, h, fgPalette, {
-          paletteOffset: 1,
-          ditherStrength: 0.72,
-        });
-
-        // LZW Frame-Delta optimization: unchanged pixels reuse previous frame via transparent index 0
-        let frameToWrite = rawIndex;
-        if (prevDisplayedIndex !== null) {
-          const delta = new Uint8Array(rawIndex.length);
-          for (let px = 0; px < rawIndex.length; px++) {
-            const nextVal = rawIndex[px];
-            if (nextVal === prevDisplayedIndex[px]) {
-              delta[px] = 0;
-            } else {
-              delta[px] = nextVal;
-              prevDisplayedIndex[px] = nextVal;
+          for (let px = 0; px < pixelCount; px++) {
+            const offset = px * 4;
+            if (data[offset + 3] < 110) {
+              transparentMask[px] = 1;
             }
           }
-          frameToWrite = delta;
+
+          const index = applyPaletteWithDither(data, w, h, fgPalette, {
+            transparentMask,
+            transparentIndex: 0,
+            paletteOffset: 1,
+            ditherStrength: 0.65,
+          });
+
+          encoder.writeFrame(index, w, h, {
+            palette: i === 0 ? fullPalette : null,
+            delay: delayMs,
+            repeat: 0,
+            transparent: true,
+            transparentIndex: 0,
+            dispose: 2,
+          });
         } else {
-          prevDisplayedIndex = new Uint8Array(rawIndex);
+          const rawIndex = applyPaletteWithDither(data, w, h, fgPalette, {
+            paletteOffset: 1,
+            ditherStrength: 0.72,
+          });
+
+          // LZW Frame-Delta optimization: unchanged pixels reuse previous frame via transparent index 0
+          let frameToWrite = rawIndex;
+          if (prevDisplayedIndex !== null) {
+            const delta = new Uint8Array(rawIndex.length);
+            for (let px = 0; px < rawIndex.length; px++) {
+              const nextVal = rawIndex[px];
+              if (nextVal === prevDisplayedIndex[px]) {
+                delta[px] = 0;
+              } else {
+                delta[px] = nextVal;
+                prevDisplayedIndex[px] = nextVal;
+              }
+            }
+            frameToWrite = delta;
+          } else {
+            prevDisplayedIndex = new Uint8Array(rawIndex);
+          }
+
+          encoder.writeFrame(frameToWrite, w, h, {
+            palette: i === 0 ? fullPalette : null,
+            delay: delayMs,
+            repeat: 0,
+            transparent: true,
+            transparentIndex: 0,
+            dispose: 1,
+          });
         }
 
-        encoder.writeFrame(frameToWrite, w, h, {
-          palette: i === 0 ? fullPalette : null,
-          delay: delayMs,
-          repeat: 0,
-          transparent: true,
-          transparentIndex: 0,
-          dispose: 1,
+        setExportStatus({
+          kind: 'gif',
+          progress: Math.round(((i + 1) / totalFrames) * 100),
         });
+
+        await new Promise((r) => window.setTimeout(r, 0));
       }
 
-      setExportStatus({
-        kind: 'gif',
-        progress: Math.round(((i + 1) / totalFrames) * 100),
-      });
-
-      await new Promise((r) => window.setTimeout(r, 0));
+      encoder.finish();
+      const gifBytes = new Uint8Array(encoder.bytes());
+      const blob = new Blob([gifBytes], { type: 'image/gif' });
+      triggerDownload(blob, `tita-energy-core-${w}x${h}.gif`);
+    } finally {
+      setExportStatus(null);
     }
-
-    encoder.finish();
-    const gifBytes = new Uint8Array(encoder.bytes());
-    const blob = new Blob([gifBytes], { type: 'image/gif' });
-    triggerDownload(blob, `tita-energy-core-${w}x${h}.gif`);
-    setExportStatus(null);
   };
 
   const handleExportWebm = async () => {
@@ -480,59 +496,62 @@ export default function TitaEnergyStudio() {
     const totalFrames = Math.max(30, Math.round((cycleMs / 1000) * fps));
 
     setExportStatus({ kind: 'webm', progress: 0 });
+    let stream: MediaStream | null = null;
+    try {
+      const offscreen = document.createElement('canvas');
+      offscreen.width = w;
+      offscreen.height = h;
+      const ctx = offscreen.getContext('2d');
+      if (!ctx) return;
 
-    const offscreen = document.createElement('canvas');
-    offscreen.width = w;
-    offscreen.height = h;
-    const ctx = offscreen.getContext('2d');
-    if (!ctx) {
-      setExportStatus(null);
-      return;
-    }
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : 'video/webm';
 
-    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-      ? 'video/webm;codecs=vp9'
-      : 'video/webm';
-
-    const stream = offscreen.captureStream(fps);
-    const recorder = new MediaRecorder(stream, {
-      mimeType,
-      videoBitsPerSecond: 2_600_000,
-    });
-    const chunks: BlobPart[] = [];
-    recorder.ondataavailable = (e) => {
-      if (e.data.size > 0) chunks.push(e.data);
-    };
-
-    const donePromise = new Promise<Blob>((resolve) => {
-      recorder.onstop = () => {
-        resolve(new Blob(chunks, { type: mimeType }));
+      stream = offscreen.captureStream(fps);
+      const recorder = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: 2_600_000,
+      });
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
       };
-    });
 
-    recorder.start();
-    const frameInterval = 1000 / fps;
+      const donePromise = new Promise<Blob>((resolve) => {
+        recorder.onstop = () => {
+          resolve(new Blob(chunks, { type: mimeType }));
+        };
+      });
 
-    for (let i = 0; i < totalFrames; i++) {
-      const p = i / totalFrames;
-      renderTitaEnergyFrame(ctx, assets, w, h, p, {
-        background,
-        pulseIntensity: PRESET_CONFIG[preset].pulse,
-        bounceAmount: PRESET_CONFIG[preset].bounce,
-        showMascot,
-        ...layoutConfig,
-      });
-      setExportStatus({
-        kind: 'webm',
-        progress: Math.round(((i + 1) / totalFrames) * 100),
-      });
-      await new Promise((r) => window.setTimeout(r, frameInterval));
+      recorder.start();
+      const frameInterval = 1000 / fps;
+      const startTime = performance.now();
+
+      for (let i = 0; i < totalFrames; i++) {
+        const p = i / totalFrames;
+        renderTitaEnergyFrame(ctx, assets, w, h, p, {
+          background,
+          pulseIntensity: PRESET_CONFIG[preset].pulse,
+          bounceAmount: PRESET_CONFIG[preset].bounce,
+          showMascot,
+          ...layoutConfig,
+        });
+        setExportStatus({
+          kind: 'webm',
+          progress: Math.round(((i + 1) / totalFrames) * 100),
+        });
+        const remaining = startTime + (i + 1) * frameInterval - performance.now();
+        await new Promise((r) => window.setTimeout(r, Math.max(0, remaining)));
+      }
+
+      recorder.stop();
+      const blob = await donePromise;
+      triggerDownload(blob, `tita-energy-core-${w}x${h}.webm`);
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop());
+      setExportStatus(null);
     }
-
-    recorder.stop();
-    const blob = await donePromise;
-    triggerDownload(blob, `tita-energy-core-${w}x${h}.webm`);
-    setExportStatus(null);
   };
 
   return (
