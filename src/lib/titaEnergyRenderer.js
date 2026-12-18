@@ -916,109 +916,99 @@ function drawInnerBracketsHalf(ctx, half, progress, transparentGif = false) {
   const { cx, cy, rx, ry } = INNER_BRACKET_RING;
   const baseRot = -progress * Math.PI;
   const bracketSpan = Math.PI * 0.52;
-  const samples = 44;
+  const samples = 52;
 
   for (let b = 0; b < 2; b++) {
     const arcStart = baseRot + b * Math.PI;
+    // Assign the entire continuous arc to back or front based on its midpoint.
+    // Because bracketSpan (0.52π) is narrower than the clear side gaps around the central cube,
+    // no arc can touch both the top-back and bottom-front of the cube simultaneously,
+    // avoiding any split seam at the y = cy equator.
+    const tMid = arcStart + bracketSpan * 0.5;
+    const isFront = Math.sin(tMid) >= 0;
+    if ((half === 'front' && !isFront) || (half === 'back' && isFront)) {
+      continue;
+    }
 
-    const segments = [];
-    let current = [];
+    const outer = [];
+    const inner = [];
+    const skirt = [];
+
     for (let i = 0; i <= samples; i++) {
       const t = arcStart + (bracketSpan * i) / samples;
-      const inFront = Math.sin(t) >= 0;
-      const keep = (half === 'front' && inFront) || (half === 'back' && !inFront);
-      if (keep) {
-        current.push(t);
-      } else if (current.length > 0) {
-        if (current.length >= 2) segments.push(current);
-        current = [];
-      }
+      const depth = (Math.sin(t) + 1) * 0.5;
+      const bandHalf = 9.5 + depth * 5.5;
+      const ext = 7.5 + depth * 6.5;
+      const ox = cx + (rx + bandHalf) * Math.cos(t);
+      const oy = cy + (ry + bandHalf * 0.45) * Math.sin(t);
+      const ix = cx + (rx - bandHalf) * Math.cos(t);
+      const iy = cy + (ry - bandHalf * 0.45) * Math.sin(t);
+      outer.push([ox, oy]);
+      inner.push([ix, iy]);
+      skirt.push([ox, oy + ext]);
     }
-    if (current.length >= 2) segments.push(current);
 
-    for (const seg of segments) {
-      const outer = [];
-      const inner = [];
-      const skirt = [];
-
-      for (const t of seg) {
-        const depth = (Math.sin(t) + 1) * 0.5;
-        const bandHalf = 9.5 + depth * 5.5;
-        const ext = 7.5 + depth * 6.5;
-        const ox = cx + (rx + bandHalf) * Math.cos(t);
-        const oy = cy + (ry + bandHalf * 0.45) * Math.sin(t);
-        const ix = cx + (rx - bandHalf) * Math.cos(t);
-        const iy = cy + (ry - bandHalf * 0.45) * Math.sin(t);
-        outer.push([ox, oy]);
-        inner.push([ix, iy]);
-        skirt.push([ox, oy + ext]);
-      }
-
-      // Cobalt-azure translucent 3D side wall
-      ctx.beginPath();
-      for (let i = 0; i < outer.length; i++) {
-        if (i === 0) ctx.moveTo(outer[i][0], outer[i][1]);
-        else ctx.lineTo(outer[i][0], outer[i][1]);
-      }
-      for (let i = skirt.length - 1; i >= 0; i--) {
-        ctx.lineTo(skirt[i][0], skirt[i][1]);
-      }
-      ctx.closePath();
-      const wallGrad = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy + ry);
-      wallGrad.addColorStop(0, 'rgba(72, 152, 255, 0.84)');
-      wallGrad.addColorStop(0.5, 'rgba(54, 128, 252, 0.86)');
-      wallGrad.addColorStop(1, 'rgba(94, 184, 255, 0.82)');
-      ctx.fillStyle = wallGrad;
-      ctx.fill();
-
-      // Icy sky-blue top track face
-      ctx.beginPath();
-      for (let i = 0; i < outer.length; i++) {
-        if (i === 0) ctx.moveTo(outer[i][0], outer[i][1]);
-        else ctx.lineTo(outer[i][0], outer[i][1]);
-      }
-      for (let i = inner.length - 1; i >= 0; i--) {
-        ctx.lineTo(inner[i][0], inner[i][1]);
-      }
-      ctx.closePath();
-      const topGrad = ctx.createLinearGradient(cx - rx, cy - ry, cx + rx, cy + ry);
-      topGrad.addColorStop(0, 'rgba(232, 247, 255, 0.94)');
-      topGrad.addColorStop(0.48, 'rgba(138, 212, 255, 0.90)');
-      topGrad.addColorStop(1, 'rgba(110, 172, 255, 0.90)');
-      ctx.fillStyle = topGrad;
-      ctx.fill();
-
-      ctx.beginPath();
-      for (let i = 0; i < outer.length; i++) {
-        if (i === 0) ctx.moveTo(outer[i][0], outer[i][1]);
-        else ctx.lineTo(outer[i][0], outer[i][1]);
-      }
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.stroke();
+    // Cobalt-azure translucent 3D side wall
+    ctx.beginPath();
+    for (let i = 0; i < outer.length; i++) {
+      if (i === 0) ctx.moveTo(outer[i][0], outer[i][1]);
+      else ctx.lineTo(outer[i][0], outer[i][1]);
     }
+    for (let i = skirt.length - 1; i >= 0; i--) {
+      ctx.lineTo(skirt[i][0], skirt[i][1]);
+    }
+    ctx.closePath();
+    const wallGrad = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy + ry);
+    wallGrad.addColorStop(0, 'rgba(72, 152, 255, 0.84)');
+    wallGrad.addColorStop(0.5, 'rgba(54, 128, 252, 0.86)');
+    wallGrad.addColorStop(1, 'rgba(94, 184, 255, 0.82)');
+    ctx.fillStyle = wallGrad;
+    ctx.fill();
+
+    // Icy sky-blue top track face
+    ctx.beginPath();
+    for (let i = 0; i < outer.length; i++) {
+      if (i === 0) ctx.moveTo(outer[i][0], outer[i][1]);
+      else ctx.lineTo(outer[i][0], outer[i][1]);
+    }
+    for (let i = inner.length - 1; i >= 0; i--) {
+      ctx.lineTo(inner[i][0], inner[i][1]);
+    }
+    ctx.closePath();
+    const topGrad = ctx.createLinearGradient(cx - rx, cy - ry, cx + rx, cy + ry);
+    topGrad.addColorStop(0, 'rgba(232, 247, 255, 0.94)');
+    topGrad.addColorStop(0.48, 'rgba(138, 212, 255, 0.90)');
+    topGrad.addColorStop(1, 'rgba(110, 172, 255, 0.90)');
+    ctx.fillStyle = topGrad;
+    ctx.fill();
+
+    ctx.beginPath();
+    for (let i = 0; i < outer.length; i++) {
+      if (i === 0) ctx.moveTo(outer[i][0], outer[i][1]);
+      else ctx.lineTo(outer[i][0], outer[i][1]);
+    }
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.stroke();
 
     const tipTheta = positiveMod(arcStart, Math.PI * 2);
-    const tipInFront = tipTheta >= 0 && tipTheta <= Math.PI;
-    if ((half === 'front' && tipInFront) || (half === 'back' && !tipInFront)) {
-      drawCrystalArrow(
-        ctx,
-        cx,
-        cy,
-        rx,
-        ry,
-        tipTheta,
-        18,
-        -1,
-        {
-          topLight: '#EDF7FF',
-          topMid: '#96CCFF',
-          topTip: '#4B8BFF',
-          side: 'rgba(46, 116, 248, 0.80)',
-        },
-        transparentGif,
-      );
-    }
+    drawCrystalArrow(
+      ctx,
+      cx,
+      cy,
+      rx,
+      ry,
+      tipTheta,
+      18,
+      -1,
+      {
+        topLight: '#EDF7FF',
+        topMid: '#96CCFF',
+        topTip: '#4B8BFF',
+        side: 'rgba(46, 116, 248, 0.80)',
+      },
+      transparentGif,
+    );
   }
 }
 
