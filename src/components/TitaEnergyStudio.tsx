@@ -154,14 +154,16 @@ export default function TitaEnergyStudio() {
       loadImage('/animated-stage/cube-proj.png'),
       loadImage('/animated-stage/cube-comp.png'),
       loadImage('/animated-stage/cube-exec.png'),
-      loadImage('/animated-stage/mascot-zebra-pedestal.png'),
+      loadImage('/animated-stage/mascot-zebra.png'),
+      loadImage('/animated-stage/mascot-pedestal.png'),
     ])
-      .then(([pedestals, tita, goal, perf, proj, comp, exec, mascot]) => {
+      .then(([pedestals, tita, goal, perf, proj, comp, exec, mascot, mascotPedestal]) => {
         if (!active) return;
         assetsRef.current = {
           pedestals,
           tita,
           mascot,
+          mascotPedestal,
           cubes: { goal, perf, proj, comp, exec },
         };
         setLoading(false);

@@ -1414,6 +1414,7 @@ function drawAnimatedZebraStage(
   transparentGif = false,
   mascotOptions = {},
   coreTarget = { x: 880, y: 386 },
+  mascotPedestalImg = undefined,
 ) {
   const mw = mascotImg.naturalWidth || 1568;
   const mh = mascotImg.naturalHeight || 1632;
@@ -1475,40 +1476,51 @@ function drawAnimatedZebraStage(
     ctx.fill();
   }
 
-  // 2. Smooth glass surface patch under hooves so lifting upward never exposes gaps
-  ctx.save();
-  ctx.beginPath();
-  ctx.ellipse(pivotX, 1318, 210, 32, 0, 0, Math.PI * 2);
-  const patchGrad = ctx.createLinearGradient(pivotX, 1286, pivotX, 1350);
-  patchGrad.addColorStop(0, '#DFF1FF');
-  patchGrad.addColorStop(1, '#BEE2FE');
-  ctx.fillStyle = patchGrad;
-  ctx.fill();
-  ctx.restore();
+  const mascotSplit = mascotPedestalImg ? null : getMascotSplitLayers(mascotImg);
 
-  const mascotSplit = getMascotSplitLayers(mascotImg);
-
-  // 3. Stationary 2-tier pedestal pass (pre-cropped once, zero per-frame clip path)
-  if (mascotSplit) {
-    ctx.drawImage(mascotSplit.pedestalCanvas, 0, mascotSplit.pedY, mw, mascotSplit.pedH);
+  // 2. Stationary 2-tier crystal pedestal pass
+  if (mascotPedestalImg) {
+    const pedW = mascotPedestalImg.naturalWidth || 1505;
+    const pedH = mascotPedestalImg.naturalHeight || 1566;
+    // Align top crystal disc (cx=750, cy=1254, rx=518) seamlessly to (pedCx=782, pedCy=1306, pedRx=542)
+    const pedAlignScale = pedRx / 518;
+    const pedDrawW = pedW * pedAlignScale;
+    const pedDrawH = pedH * pedAlignScale;
+    const pedDrawX = pedCx - 750 * pedAlignScale;
+    const pedDrawY = pedCy - 1254 * pedAlignScale;
+    ctx.drawImage(mascotPedestalImg, pedDrawX, pedDrawY, pedDrawW, pedDrawH);
   } else {
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(0, 1212);
-    ctx.lineTo(568, 1212);
-    ctx.lineTo(568, 1336);
-    ctx.lineTo(1006, 1336);
-    ctx.lineTo(1006, 1212);
-    ctx.lineTo(mw, 1212);
-    ctx.lineTo(mw, mh);
-    ctx.lineTo(0, mh);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(mascotImg, 0, 0, mw, mh);
+    ctx.ellipse(pivotX, 1318, 210, 32, 0, 0, Math.PI * 2);
+    const patchGrad = ctx.createLinearGradient(pivotX, 1286, pivotX, 1350);
+    patchGrad.addColorStop(0, '#DFF1FF');
+    patchGrad.addColorStop(1, '#BEE2FE');
+    ctx.fillStyle = patchGrad;
+    ctx.fill();
     ctx.restore();
+
+    if (mascotSplit) {
+      ctx.drawImage(mascotSplit.pedestalCanvas, 0, mascotSplit.pedY, mw, mascotSplit.pedH);
+    } else {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(0, 1212);
+      ctx.lineTo(568, 1212);
+      ctx.lineTo(568, 1336);
+      ctx.lineTo(1006, 1336);
+      ctx.lineTo(1006, 1212);
+      ctx.lineTo(mw, 1212);
+      ctx.lineTo(mw, mh);
+      ctx.lineTo(0, mh);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(mascotImg, 0, 0, mw, mh);
+      ctx.restore();
+    }
   }
 
-  // 4. Synced crystal ripples radiating across the zebra's pedestal top disc
+  // 3. Synced crystal ripples + subtle dynamic hoof contact shadows on the pedestal top disc
   ctx.save();
   ctx.beginPath();
   ctx.ellipse(pedCx, pedCy, pedRx, pedRy, 0, 0, Math.PI * 2);
@@ -1535,16 +1547,41 @@ function drawAnimatedZebraStage(
     ctx.strokeStyle = `rgba(235, 246, 255, ${alpha * 0.76})`;
     ctx.stroke();
   }
+
+  if (mascotPedestalImg) {
+    const liftFactor = 1 - Math.min(0.42, Math.abs(zDy) * 0.08);
+    const footShadows = [
+      { x: 666 + sway * 4 * bounceAmount, y: 1323, rx: 48 * liftFactor, ry: 9.5 * liftFactor },
+      { x: 922 + sway * 4 * bounceAmount, y: 1318, rx: 46 * liftFactor, ry: 9 * liftFactor },
+    ];
+    for (let fs = 0; fs < footShadows.length; fs++) {
+      const sItem = footShadows[fs];
+      ctx.save();
+      ctx.translate(sItem.x, sItem.y);
+      ctx.scale(1, sItem.ry / Math.max(1, sItem.rx));
+      const sGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, sItem.rx);
+      sGrad.addColorStop(0, `rgba(24, 72, 152, ${0.18 * liftFactor})`);
+      sGrad.addColorStop(0.6, `rgba(42, 98, 192, ${0.08 * liftFactor})`);
+      sGrad.addColorStop(1, 'rgba(56, 130, 246, 0)');
+      ctx.fillStyle = sGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, sItem.rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
   ctx.restore();
 
-  // 5. Animated zebra mascot with body hop + sway
+  // 4. Animated zebra mascot with body hop + sway
   ctx.save();
   ctx.translate(pivotX, pivotY + zDy / scale);
   ctx.rotate(zTilt);
   ctx.scale(zSx, zSy);
   ctx.translate(-pivotX, -pivotY);
 
-  if (mascotSplit) {
+  if (mascotPedestalImg) {
+    ctx.drawImage(mascotImg, 0, 0, mw, mh);
+  } else if (mascotSplit) {
     ctx.drawImage(mascotSplit.zebraCanvas, 0, 0, mw, mascotSplit.zebraH);
   } else {
     ctx.save();
@@ -1911,6 +1948,7 @@ export function renderTitaEnergyFrame(
       transparentGif,
       mascotOpts,
       coreTarget,
+      assets.mascotPedestal,
     );
   }
 
@@ -1988,16 +2026,21 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
     loadImageAsset(`${baseUrl}/cube-comp.png`),
     loadImageAsset(`${baseUrl}/cube-exec.png`),
     options.showMascot === false
-      ? loadImageAsset(`${baseUrl}/mascot-zebra-pedestal.png`).catch(() => undefined)
-      : loadImageAsset(`${baseUrl}/mascot-zebra-pedestal.png`),
+      ? loadImageAsset(`${baseUrl}/mascot-zebra.png`).catch(() => undefined)
+      : loadImageAsset(`${baseUrl}/mascot-zebra.png`),
+    options.showMascot === false
+      ? loadImageAsset(`${baseUrl}/mascot-pedestal.png`).catch(() => undefined)
+      : loadImageAsset(`${baseUrl}/mascot-pedestal.png`),
   ];
 
-  const [pedestals, tita, goal, perf, proj, comp, exec, mascot] = await Promise.all(loaders);
+  const [pedestals, tita, goal, perf, proj, comp, exec, mascot, mascotPedestal] =
+    await Promise.all(loaders);
 
   const assets = {
     pedestals,
     tita,
     mascot,
+    mascotPedestal,
     cubes: { goal, perf, proj, comp, exec },
   };
 

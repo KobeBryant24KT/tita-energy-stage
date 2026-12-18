@@ -2,6 +2,7 @@ export interface StageAssets {
   pedestals: HTMLImageElement;
   tita: HTMLImageElement;
   mascot?: HTMLImageElement;
+  mascotPedestal?: HTMLImageElement;
   cubes: {
     goal: HTMLImageElement;
     perf: HTMLImageElement;

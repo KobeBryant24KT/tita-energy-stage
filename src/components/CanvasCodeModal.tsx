@@ -42,7 +42,8 @@ const ASSET_FILENAMES = [
   'cube-proj.png',
   'cube-comp.png',
   'cube-exec.png',
-  'mascot-zebra-pedestal.png',
+  'mascot-zebra.png',
+  'mascot-pedestal.png',
 ] as const;
 
 export default function CanvasCodeModal({
@@ -61,7 +62,7 @@ export default function CanvasCodeModal({
 
   const snippets = useMemo(() => {
     const opts = `{
-  assetBaseUrl: '/animated-stage', // 放置 8 张 PNG 切图的静态目录
+  assetBaseUrl: '/animated-stage', // 放置 9 张 PNG 切图的静态目录
   background: '${background}',      // 透明底可直接融入浅蓝登录页背景
   speed: ${speed},
   pulseIntensity: ${pulseIntensity},
