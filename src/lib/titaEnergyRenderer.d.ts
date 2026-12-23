@@ -25,6 +25,12 @@ export interface ElementLayoutOptions {
   scale?: number;
   /** Opacity between 0 and 1 (default 1) */
   opacity?: number;
+  /** Optional independent animation progress override */
+  progress?: number;
+  /** Optional independent bounce amount override */
+  bounceAmount?: number;
+  /** Optional independent pulse intensity override */
+  pulseIntensity?: number;
 }
 
 export interface RenderOptions {
@@ -32,6 +38,9 @@ export interface RenderOptions {
   ringSpeed?: number;
   pulseIntensity?: number;
   bounceAmount?: number;
+  mascotProgress?: number;
+  mascotBounceAmount?: number;
+  mascotPulseIntensity?: number;
   showMascot?: boolean;
   scale?: number;
   offsetX?: number;

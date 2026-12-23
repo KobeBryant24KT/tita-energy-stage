@@ -840,27 +840,86 @@ function drawMainRingHalf(ctx, half, progress, pulse, transparentGif = false) {
   }
 
   // Flowing energy light streaks gliding smoothly inside the crystal ribbon
+  // Drawn as continuous perspective-tapered filled ribbons (shared gradient per streak)
+  // so there are no round-cap overlap dots, dashes, or aspect-ratio banding stripes.
   const numStreaks = 4;
+  const arcLen = 0.54;
+  const streakSamples = 36;
+  const traceStreakRibbon = (t0, t1, aStart, totalLen, widthFactor) => {
+    const segLen = t1 - t0;
+    const steps = Math.max(4, Math.ceil((segLen / totalLen) * streakSamples));
+    const outerPts = [];
+    const innerPts = [];
+
+    for (let k = 0; k <= steps; k++) {
+      const t = t0 + (segLen * k) / steps;
+      const u = Math.max(0, Math.min(1, (t - aStart) / totalLen));
+      const sinT = Math.sin(t);
+      const cosT = Math.cos(t);
+      const depth = (sinT + 1) * 0.5;
+      const radialHalf = 11.5 + depth * 11.5;
+      const vertScale = 0.56 + depth * 0.34;
+      const taper = Math.pow(u, widthFactor.exp);
+      const rOffset = radialHalf * widthFactor.maxFrac * taper;
+
+      outerPts.push([cx + (rx + rOffset) * cosT, cy + (ry + rOffset * vertScale) * sinT]);
+      innerPts.push([cx + (rx - rOffset) * cosT, cy + (ry - rOffset * vertScale) * sinT]);
+    }
+
+    ctx.beginPath();
+    for (let k = 0; k < outerPts.length; k++) {
+      if (k === 0) ctx.moveTo(outerPts[k][0], outerPts[k][1]);
+      else ctx.lineTo(outerPts[k][0], outerPts[k][1]);
+    }
+    for (let k = innerPts.length - 1; k >= 0; k--) {
+      ctx.lineTo(innerPts[k][0], innerPts[k][1]);
+    }
+    ctx.closePath();
+  };
+
   for (let s = 0; s < numStreaks; s++) {
-    const headTheta = progress * (Math.PI * 0.5) + (s * Math.PI * 2) / numStreaks;
-    const arcLen = 0.52;
-    const segs = 22;
-    for (let k = 0; k < segs; k++) {
-      const f0 = k / segs;
-      const f1 = (k + 1) / segs;
-      const t0 = headTheta - (1 - f0) * arcLen;
-      const t1 = headTheta - (1 - f1) * arcLen;
-      const midNorm = positiveMod((t0 + t1) * 0.5, Math.PI * 2);
-      const isFrontPt = midNorm >= 0 && midNorm <= Math.PI;
+    const rawHead = progress * (Math.PI * 0.5) + (s * Math.PI * 2) / numStreaks;
+    const aStart = positiveMod(rawHead - arcLen, Math.PI * 2);
+    const aEnd = aStart + arcLen;
+
+    // Split cleanly at y = cy equator (multiples of Math.PI) so crossing front/back leaves zero seam
+    const breaks = [aStart];
+    const firstMultiple = Math.floor(aStart / Math.PI) + 1;
+    for (let m = firstMultiple; m * Math.PI < aEnd; m++) {
+      breaks.push(m * Math.PI);
+    }
+    breaks.push(aEnd);
+
+    // Shared gradient along the full streak so both halves match seamlessly
+    const tailX = cx + rx * Math.cos(aStart);
+    const tailY = cy + ry * Math.sin(aStart);
+    const headX = cx + rx * Math.cos(aEnd);
+    const headY = cy + ry * Math.sin(aEnd);
+
+    const outerGrad = ctx.createLinearGradient(tailX, tailY, headX, headY);
+    outerGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    outerGrad.addColorStop(0.55, `rgba(224, 247, 255, ${0.22 + pulse * 0.08})`);
+    outerGrad.addColorStop(1, `rgba(255, 255, 255, ${0.34 + pulse * 0.14})`);
+
+    const coreGrad = ctx.createLinearGradient(tailX, tailY, headX, headY);
+    coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    coreGrad.addColorStop(0.5, `rgba(255, 255, 255, ${0.38 + pulse * 0.12})`);
+    coreGrad.addColorStop(1, `rgba(255, 255, 255, ${0.74 + pulse * 0.16})`);
+
+    for (let i = 0; i < breaks.length - 1; i++) {
+      const p0 = breaks[i];
+      const p1 = breaks[i + 1];
+      if (p1 - p0 < 1e-4) continue;
+      const isFrontPt = Math.sin((p0 + p1) * 0.5) >= 0;
       if ((half === 'front' && !isFrontPt) || (half === 'back' && isFrontPt)) continue;
 
-      ctx.beginPath();
-      ctx.moveTo(cx + rx * Math.cos(t0), cy + ry * Math.sin(t0));
-      ctx.lineTo(cx + rx * Math.cos(t1), cy + ry * Math.sin(t1));
-      ctx.lineWidth = 3 + f1 * 8.5;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = `rgba(255, 255, 255, ${f1 * (0.42 + pulse * 0.2)})`;
-      ctx.stroke();
+      traceStreakRibbon(p0, p1, aStart, arcLen, { maxFrac: 0.48, exp: 0.72 });
+      ctx.fillStyle = outerGrad;
+      ctx.fill();
+
+      traceStreakRibbon(p0, p1, aStart, arcLen, { maxFrac: 0.22, exp: 0.9 });
+      ctx.fillStyle = coreGrad;
+      ctx.fill();
     }
   }
 
@@ -1419,9 +1478,9 @@ function drawAnimatedZebraStage(
   const mw = mascotImg.naturalWidth || 1568;
   const mh = mascotImg.naturalHeight || 1632;
 
-  // Placement in 1672x941 stage: positioned further back on the left in perspective
+  // Placement in 1672x941 stage: positioned on the left in perspective
   const defaultDx = -18;
-  const defaultDy = 308;
+  const defaultDy = 338;
   const defaultScale = 0.268;
   const scale = mascotOptions.scale ?? defaultScale;
   const offsetX = mascotOptions.offsetX ?? 0;
@@ -1870,6 +1929,10 @@ function renderEnergyCoreStage(ctx, assets, progress, options) {
   );
 }
 
+const DEFAULT_MASCOT_CYCLE_MS = 2800 / 0.75;
+const DEFAULT_MASCOT_BOUNCE = 1;
+const DEFAULT_MASCOT_PULSE = 1;
+
 /**
  * Renders one seamless loop frame at `progress` ∈ [0, 1) onto `ctx`.
  */
@@ -1892,6 +1955,11 @@ export function renderTitaEnergyFrame(
 
   const mascotOpts = options.mascot ?? {};
   const stageOpts = options.stage ?? {};
+  const mascotProgress = options.mascotProgress ?? mascotOpts.progress ?? progress;
+  const mascotBounceAmount =
+    options.mascotBounceAmount ?? mascotOpts.bounceAmount ?? DEFAULT_MASCOT_BOUNCE;
+  const mascotPulseIntensity =
+    options.mascotPulseIntensity ?? mascotOpts.pulseIntensity ?? DEFAULT_MASCOT_PULSE;
 
   const baseStageX = showMascot ? 268 : 0;
   const baseStageY = showMascot ? 44 : 0;
@@ -1942,9 +2010,9 @@ export function renderTitaEnergyFrame(
     drawAnimatedZebraStage(
       ctx,
       assets.mascot,
-      progress,
-      bounceAmount,
-      pulseIntensity,
+      mascotProgress,
+      mascotBounceAmount,
+      mascotPulseIntensity,
       transparentGif,
       mascotOpts,
       coreTarget,
@@ -2047,6 +2115,7 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
   let destroyed = false;
   let rafId = 0;
   let phase = 0;
+  let mascotPhase = 0;
   let lastTime = null;
 
   const renderCurrentFrame = () => {
@@ -2055,6 +2124,7 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
     if (ctx) {
       renderTitaEnergyFrame(ctx, assets, canvas.width, canvas.height, phase, {
         ...currentOptions,
+        mascotProgress: currentOptions.mascotProgress ?? mascotPhase,
         exportMode: 'preview',
       });
     }
@@ -2089,6 +2159,7 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
     if (lastTime !== null) {
       const dt = Math.min(100, now - lastTime);
       phase = (phase + dt / (baseCycleMs / currentSpeed)) % 1;
+      mascotPhase = (mascotPhase + dt / DEFAULT_MASCOT_CYCLE_MS) % 1;
     }
     lastTime = now;
     renderCurrentFrame();

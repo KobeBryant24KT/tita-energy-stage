@@ -1,5 +1,6 @@
 import { Check, Copy, Download, Eye, EyeOff, Layers, Layout, Sparkles } from 'lucide-react';
 import { useState } from 'react';
+import GroundHaloDemo from './components/GroundHaloDemo';
 import TitaEnergyStudio from './components/TitaEnergyStudio';
 
 interface SliceAsset {
@@ -292,6 +293,8 @@ export default function App() {
         <TitaEnergyStudio />
       ) : tab === 'gallery' ? (
         <main className="mx-auto max-w-7xl space-y-10 px-5 py-8">
+          <GroundHaloDemo />
+
           {CATEGORIES.map((category) => {
             const items = SLICE_ASSETS.filter((a) => a.category === category);
             return (

@@ -142,7 +142,9 @@ export default function TitaEnergyStudio() {
 
   // Track seamless animation phase without resetting when speed/preset updates
   const phaseRef = useRef(0);
+  const mascotPhaseRef = useRef(0);
   const lastTimeRef = useRef<number | null>(null);
+  const MASCOT_CYCLE_MS = PRESET_CONFIG.standard.baseCycleMs / 0.75;
 
   useEffect(() => {
     let active = true;
@@ -220,6 +222,7 @@ export default function TitaEnergyStudio() {
         background,
         pulseIntensity: PRESET_CONFIG[preset].pulse,
         bounceAmount: PRESET_CONFIG[preset].bounce,
+        mascotProgress: mascotPhaseRef.current,
         showMascot,
         ...layoutConfig,
       });
@@ -240,6 +243,7 @@ export default function TitaEnergyStudio() {
           const dt = Math.min(100, now - lastTimeRef.current);
           const cycleMs = PRESET_CONFIG[preset].baseCycleMs / speed;
           phaseRef.current = (phaseRef.current + dt / cycleMs) % 1;
+          mascotPhaseRef.current = (mascotPhaseRef.current + dt / MASCOT_CYCLE_MS) % 1;
         }
         lastTimeRef.current = now;
 
@@ -255,6 +259,7 @@ export default function TitaEnergyStudio() {
               background,
               pulseIntensity: PRESET_CONFIG[preset].pulse,
               bounceAmount: PRESET_CONFIG[preset].bounce,
+              mascotProgress: mascotPhaseRef.current,
               showMascot,
               ...layoutConfig,
             },
@@ -296,6 +301,7 @@ export default function TitaEnergyStudio() {
 
   const handleResetPhase = () => {
     phaseRef.current = 0;
+    mascotPhaseRef.current = 0;
     const canvas = canvasRef.current;
     const assets = assetsRef.current;
     const ctx = canvas?.getContext('2d');
@@ -304,6 +310,7 @@ export default function TitaEnergyStudio() {
         background,
         pulseIntensity: PRESET_CONFIG[preset].pulse,
         bounceAmount: PRESET_CONFIG[preset].bounce,
+        mascotProgress: 0,
         showMascot,
         ...layoutConfig,
       });
