@@ -1,67 +1,78 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export default function GroundHaloDemo() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [imageReady, setImageReady] = useState(false);
   const [glowIntensity, setGlowIntensity] = useState(1.15);
   const [haloSpread, setHaloSpread] = useState(1.1);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
+    let active = true;
     const img = new Image();
     img.src = '/animated-stage/stage-pedestals.png';
     img.onload = () => {
-      const w = canvas.width;
-      const h = canvas.height;
-
-      ctx.clearRect(0, 0, w, h);
-
-      // 1. Background soft blue radial ambient matching original design card
-      const bgGrad = ctx.createRadialGradient(w * 0.45, h * 0.5, 50, w * 0.48, h * 0.52, w * 0.55);
-      bgGrad.addColorStop(0, '#F5FAFF');
-      bgGrad.addColorStop(0.5, '#EAF3FF');
-      bgGrad.addColorStop(1, '#D5E6FE');
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, w, h);
-
-      const cx = w * 0.5;
-      const cy = h * 0.59;
-      const rx = 280 * haloSpread;
-      const ry = 84;
-
-      // 2. Multi-layer environmental floor glow surrounding the big stage pedestal (as seen in original UI)
-      // Outer wide soft cyan ambient
-      const outerGlow = ctx.createRadialGradient(cx, cy + 12, 10, cx, cy + 12, rx * 1.55);
-      outerGlow.addColorStop(0, `rgba(125, 211, 252, ${0.42 * glowIntensity})`);
-      outerGlow.addColorStop(0.5, `rgba(56, 189, 248, ${0.18 * glowIntensity})`);
-      outerGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = outerGlow;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 14, rx * 1.45, ry * 1.65, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Inner intense cyan-blue floor reflection pool
-      const innerPool = ctx.createRadialGradient(cx, cy + 6, 8, cx, cy + 6, rx * 0.95);
-      innerPool.addColorStop(0, `rgba(224, 248, 255, ${0.75 * glowIntensity})`);
-      innerPool.addColorStop(0.4, `rgba(96, 192, 255, ${0.45 * glowIntensity})`);
-      innerPool.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = innerPool;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 8, rx * 0.95, ry * 1.15, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 3. Draw stage pedestals image precisely on top
-      const drawW = 740;
-      const drawH = (img.naturalHeight / img.naturalWidth) * drawW;
-      const drawX = cx - drawW * 0.5;
-      const drawY = cy - drawH * 0.73;
-
-      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+      if (!active) return;
+      imgRef.current = img;
+      setImageReady(true);
     };
-  }, [glowIntensity, haloSpread]);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const img = imgRef.current;
+    if (!canvas || !img || !imageReady) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // 1. Background soft blue radial ambient matching original design card
+    const bgGrad = ctx.createRadialGradient(w * 0.45, h * 0.5, 50, w * 0.48, h * 0.52, w * 0.55);
+    bgGrad.addColorStop(0, '#F5FAFF');
+    bgGrad.addColorStop(0.5, '#EAF3FF');
+    bgGrad.addColorStop(1, '#D5E6FE');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = w * 0.5;
+    const cy = h * 0.59;
+    const rx = 280 * haloSpread;
+    const ry = 84;
+
+    // 2. Multi-layer environmental floor glow surrounding the big stage pedestal (as seen in original UI)
+    const outerGlow = ctx.createRadialGradient(cx, cy + 12, 10, cx, cy + 12, rx * 1.55);
+    outerGlow.addColorStop(0, `rgba(125, 211, 252, ${0.42 * glowIntensity})`);
+    outerGlow.addColorStop(0.5, `rgba(56, 189, 248, ${0.18 * glowIntensity})`);
+    outerGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = outerGlow;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 14, rx * 1.45, ry * 1.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const innerPool = ctx.createRadialGradient(cx, cy + 6, 8, cx, cy + 6, rx * 0.95);
+    innerPool.addColorStop(0, `rgba(224, 248, 255, ${0.75 * glowIntensity})`);
+    innerPool.addColorStop(0.4, `rgba(96, 192, 255, ${0.45 * glowIntensity})`);
+    innerPool.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = innerPool;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 8, rx * 0.95, ry * 1.15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Draw stage pedestals image precisely on top
+    const drawW = 740;
+    const drawH = (img.naturalHeight / img.naturalWidth) * drawW;
+    const drawX = cx - drawW * 0.5;
+    const drawY = cy - drawH * 0.73;
+
+    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  }, [glowIntensity, haloSpread, imageReady]);
 
   return (
     <div className="rounded-2xl border border-blue-100 bg-white p-6 shadow-sm">

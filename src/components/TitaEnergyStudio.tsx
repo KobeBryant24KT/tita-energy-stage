@@ -23,6 +23,8 @@ const PRESET_CONFIG: Record<
   gentle: { label: '柔和巡航', pulse: 0.72, bounce: 0.68, baseCycleMs: 3400 },
 };
 
+const MASCOT_CYCLE_MS = PRESET_CONFIG.standard.baseCycleMs / 0.75;
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -144,7 +146,20 @@ export default function TitaEnergyStudio() {
   const phaseRef = useRef(0);
   const mascotPhaseRef = useRef(0);
   const lastTimeRef = useRef<number | null>(null);
-  const MASCOT_CYCLE_MS = PRESET_CONFIG.standard.baseCycleMs / 0.75;
+  const renderConfigRef = useRef({
+    speed,
+    preset,
+    background,
+    showMascot,
+    layoutConfig,
+  });
+  renderConfigRef.current = {
+    speed,
+    preset,
+    background,
+    showMascot,
+    layoutConfig,
+  };
 
   useEffect(() => {
     let active = true;
@@ -212,23 +227,27 @@ export default function TitaEnergyStudio() {
     return () => observer.disconnect();
   }, [loading, loadError]);
 
+  // Redraw immediately whenever visual controls change while paused
   useEffect(() => {
     if (loading || loadError) return;
     const canvas = canvasRef.current;
     const assets = assetsRef.current;
     const ctx = canvas?.getContext('2d');
-    if (canvas && assets && ctx) {
-      renderTitaEnergyFrame(ctx, assets, canvas.width, canvas.height, phaseRef.current, {
-        background,
-        pulseIntensity: PRESET_CONFIG[preset].pulse,
-        bounceAmount: PRESET_CONFIG[preset].bounce,
-        mascotProgress: mascotPhaseRef.current,
-        showMascot,
-        ...layoutConfig,
-      });
-    }
+    if (!canvas || !assets || !ctx) return;
 
-    if (!playing || exportStatus) {
+    renderTitaEnergyFrame(ctx, assets, canvas.width, canvas.height, phaseRef.current, {
+      background,
+      pulseIntensity: PRESET_CONFIG[preset].pulse,
+      bounceAmount: PRESET_CONFIG[preset].bounce,
+      mascotProgress: mascotPhaseRef.current,
+      showMascot,
+      ...layoutConfig,
+    });
+  }, [loading, loadError, preset, background, showMascot, layoutConfig]);
+
+  // Keep rAF loop stable so slider/preset/speed updates never tear down or restart playback
+  useEffect(() => {
+    if (loading || loadError || !playing || exportStatus) {
       lastTimeRef.current = null;
       return;
     }
@@ -239,9 +258,10 @@ export default function TitaEnergyStudio() {
       const currentCanvas = canvasRef.current;
       const currentAssets = assetsRef.current;
       if (currentCanvas && currentAssets) {
+        const cfg = renderConfigRef.current;
         if (lastTimeRef.current !== null) {
           const dt = Math.min(100, now - lastTimeRef.current);
-          const cycleMs = PRESET_CONFIG[preset].baseCycleMs / speed;
+          const cycleMs = PRESET_CONFIG[cfg.preset].baseCycleMs / cfg.speed;
           phaseRef.current = (phaseRef.current + dt / cycleMs) % 1;
           mascotPhaseRef.current = (mascotPhaseRef.current + dt / MASCOT_CYCLE_MS) % 1;
         }
@@ -256,12 +276,12 @@ export default function TitaEnergyStudio() {
             currentCanvas.height,
             phaseRef.current,
             {
-              background,
-              pulseIntensity: PRESET_CONFIG[preset].pulse,
-              bounceAmount: PRESET_CONFIG[preset].bounce,
+              background: cfg.background,
+              pulseIntensity: PRESET_CONFIG[cfg.preset].pulse,
+              bounceAmount: PRESET_CONFIG[cfg.preset].bounce,
               mascotProgress: mascotPhaseRef.current,
-              showMascot,
-              ...layoutConfig,
+              showMascot: cfg.showMascot,
+              ...cfg.layoutConfig,
             },
           );
         }
@@ -297,7 +317,7 @@ export default function TitaEnergyStudio() {
       }
       lastTimeRef.current = null;
     };
-  }, [loading, loadError, playing, exportStatus, speed, preset, background, showMascot, layoutConfig]);
+  }, [loading, loadError, playing, exportStatus]);
 
   const handleResetPhase = () => {
     phaseRef.current = 0;
@@ -397,9 +417,11 @@ export default function TitaEnergyStudio() {
       sampleCanvas.height = sampleH;
       const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
-      const collectedRgba: number[] = [];
+      const sampleBufferAlloc = new Uint8ClampedArray(samplePhases.length * sampleW * sampleH * 4);
+      let sampleWriteOffset = 0;
       if (sampleCtx) {
         for (const sp of samplePhases) {
+          // Exports intentionally omit mascotProgress so zebra & stage share one seamless loop period
           renderTitaEnergyFrame(sampleCtx, assets, sampleW, sampleH, sp, {
             background,
             pulseIntensity: PRESET_CONFIG[preset].pulse,
@@ -410,16 +432,18 @@ export default function TitaEnergyStudio() {
           });
           const sData = sampleCtx.getImageData(0, 0, sampleW, sampleH).data;
           for (let i = 0; i < sData.length; i += 4) {
-            const a = sData[i + 3];
-            if (isTransparent && a < 110) continue;
-            collectedRgba.push(sData[i], sData[i + 1], sData[i + 2], 255);
+            if (isTransparent && sData[i + 3] < 110) continue;
+            sampleBufferAlloc[sampleWriteOffset++] = sData[i];
+            sampleBufferAlloc[sampleWriteOffset++] = sData[i + 1];
+            sampleBufferAlloc[sampleWriteOffset++] = sData[i + 2];
+            sampleBufferAlloc[sampleWriteOffset++] = 255;
           }
         }
       }
 
       const sampleBuffer =
-        collectedRgba.length > 0
-          ? new Uint8ClampedArray(collectedRgba)
+        sampleWriteOffset > 0
+          ? sampleBufferAlloc.subarray(0, sampleWriteOffset)
           : new Uint8ClampedArray([255, 255, 255, 255]);
       const fgPalette = quantize(sampleBuffer, 255, { format: 'rgb565' });
       const fullPalette = [[0, 0, 0], ...fgPalette];
@@ -756,7 +780,7 @@ export default function TitaEnergyStudio() {
               type="button"
               onClick={() => setCodeModalOpen(true)}
               disabled={loading}
-              title="获取零依赖原生 Canvas 前端代码与 7 张透明素材包，Retina 屏 60FPS 高清渲染"
+              title="获取零依赖原生 Canvas 前端代码与 9 张透明素材包，Retina 屏 60FPS 高清渲染"
               className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Code2 className="h-3.5 w-3.5" />

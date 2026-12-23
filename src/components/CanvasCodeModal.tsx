@@ -1,5 +1,5 @@
 import { Check, Code2, Copy, Download, Package, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import rendererRawJs from '../lib/titaEnergyRenderer.js?raw';
 import { createZipBlob } from '../lib/zipBuilder';
 
@@ -59,6 +59,17 @@ export default function CanvasCodeModal({
   const [tab, setTab] = useState<FrameworkTab>('html');
   const [copiedId, setCopiedId] = useState<'snippet' | 'core' | null>(null);
   const [bundling, setBundling] = useState(false);
+  const [bundleError, setBundleError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setBundleError(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   const snippets = useMemo(() => {
     const opts = `{
@@ -164,6 +175,7 @@ onBeforeUnmount(() => {
   const handleDownloadKit = async () => {
     if (bundling) return;
     setBundling(true);
+    setBundleError(null);
     try {
       const encoder = new TextEncoder();
       const assetEntries = await Promise.all(
@@ -233,15 +245,15 @@ onBeforeUnmount(() => {
 优势：
 1. 60 FPS 流畅动画，Retina 2x 屏幕自动超清渲染，彻底告别 GIF 锯齿与失真。
 2. 原生 8-bit Alpha 透明通道，直接贴合浅蓝/渐变登录页背景，零白边毛刺。
-3. 零第三方依赖，内置斑马吉祥物与能量核心舞台 8 张透明切图。
+3. 零第三方依赖，内置斑马吉祥物与能量核心舞台 9 张透明切图。
 
 目录结构：
 - tita-energy-renderer.js   核心渲染器（ES Module，含 mountTitaEnergyCanvas 一键挂载函数）
-- assets/*.png              8 张分层透明切图（含高清斑马 + 双层水晶底座）
+- assets/*.png              9 张分层透明切图（含分离后的斑马主体与双层水晶底座）
 - demo.html                 独立演示页（需通过本地静态服务或 Vite dev server 打开，如 npx serve .）
 
 快速接入：
-1. 将 assets/ 中的 8 张 PNG 放到项目的 public/animated-stage/ 目录。
+1. 将 assets/ 中的 9 张 PNG 放到项目的 public/animated-stage/ 目录。
 2. 将 tita-energy-renderer.js 引入项目并调用：
    const controller = await mountTitaEnergyCanvas(canvasElement, {
      assetBaseUrl: '/animated-stage',
@@ -280,6 +292,8 @@ onBeforeUnmount(() => {
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch (err) {
+      setBundleError(err instanceof Error ? err.message : '打包失败，请稍后重试');
     } finally {
       setBundling(false);
     }
@@ -307,7 +321,7 @@ onBeforeUnmount(() => {
               </h2>
             </div>
             <p className="text-xs text-slate-500">
-              相比 GIF/视频，Canvas 实时绘制在 Mac Retina 屏可按 2x 物理像素锐利渲染，原生透明零白边，整套素材仅 ~260 KB。
+              相比 GIF/视频，Canvas 实时绘制在 Mac Retina 屏可按 2x 物理像素锐利渲染，原生透明零白边，整套素材约 2.1 MB。
             </p>
           </div>
           <button
@@ -330,8 +344,11 @@ onBeforeUnmount(() => {
                 <span>一键下载完整代码与切图包（tita-energy-canvas-kit.zip）</span>
               </div>
               <p className="text-[11px] text-slate-600">
-                内置 tita-energy-renderer.js 渲染器、8 张透明 PNG 切图（含斑马与底座）及可直接运行的 demo.html。
+                内置 tita-energy-renderer.js 渲染器、9 张透明 PNG 切图（含斑马与底座）及可直接运行的 demo.html。
               </p>
+              {bundleError && (
+                <p className="text-[11px] font-medium text-rose-600">{bundleError}</p>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <button

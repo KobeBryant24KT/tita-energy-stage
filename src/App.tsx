@@ -181,7 +181,7 @@ export default function App() {
     try {
       await navigator.clipboard.writeText(snippet);
       setCopiedFile(file);
-      window.setTimeout(() => setCopiedFile(null), 1600);
+      window.setTimeout(() => setCopiedFile((prev) => (prev === file ? null : prev)), 1600);
     } catch {
       // Ignore clipboard errors
     }
@@ -494,6 +494,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setShowPwd((v) => !v)}
+                        aria-label={showPwd ? '隐藏密码' : '显示密码'}
                         className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-600"
                       >
                         {showPwd ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}

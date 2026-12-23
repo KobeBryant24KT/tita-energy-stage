@@ -354,10 +354,6 @@ function getTitaCoreLayers(titaImg) {
   baseOut.data.set(px);
   const textOut = textCtx.createImageData(w, h);
 
-  let sumW = 0;
-  let sumX = 0;
-  let sumY = 0;
-
   for (let k = 0; k < active.length; k++) {
     const idx = active[k];
     const p = idx * 4;
@@ -373,11 +369,6 @@ function getTitaCoreLayers(titaImg) {
       textOut.data[p + 1] = 255;
       textOut.data[p + 2] = 255;
       textOut.data[p + 3] = aByte;
-      const x = idx % w;
-      const y = (idx - x) / w;
-      sumW += alpha;
-      sumX += x * alpha;
-      sumY += y * alpha;
     }
   }
 
@@ -401,8 +392,6 @@ function getTitaCoreLayers(titaImg) {
     textCanvas,
     textBloomLight: makeTextBloom('rgba(210, 248, 255, 1)', 12),
     textBloomCyan: makeTextBloom('rgba(125, 211, 252, 1)', 20),
-    textCxRatio: sumW > 0 ? sumX / sumW / w : 0.4965,
-    textCyRatio: sumW > 0 ? sumY / sumW / h : 0.512,
   };
   if (titaCoreCache) {
     titaCoreCache.set(titaImg, layers);
@@ -1138,7 +1127,6 @@ function drawOuterWireframeHalf(ctx, half, progress, transparentGif = false) {
   ctx.restore();
 }
 
-/**
 /**
  * Renders the new two-part crystal stage pedestals from stage-pedestals.png
  * (upper sapphire core pedestal + lower icy-blue glass platform), layered with
@@ -2064,6 +2052,7 @@ export async function mountTitaEnergyCanvas(canvas, options = {}) {
     background: options.background ?? 'transparent',
     pulseIntensity: options.pulseIntensity ?? 1,
     bounceAmount: options.bounceAmount ?? 1,
+    mascotProgress: options.mascotProgress,
     showMascot: options.showMascot ?? true,
     scale: options.scale ?? 1,
     offsetX: options.offsetX ?? 0,
